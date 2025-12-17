@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Career Path Recommender</title>
+<style>
+body { font-family: Arial, sans-serif; background-color: #f4f4f4; margin:0; padding:0; }
+.header { background-color: #000066; color:white; padding:20px; text-align:center; overflow:auto; }
+.logo { float:left; font-size:24px; font-weight:bold; cursor:pointer; }
+.nav-buttons { float:right; }
+button { padding:10px 20px; background:white; color:#000066; border:1px solid #ccc; cursor:pointer; font-weight:bold; }
+button:hover { background-color:#ddd; }
+.container { width:80%; margin:auto; padding:20px; background:white; margin-top:20px; overflow:auto; }
+.hidden { display:none; }
+.option-btn { display:block; width:100%; padding:10px; margin:5px 0; background:#f0f0f0; text-align:left; border:1px solid #ccc; cursor:pointer; }
+.result-box { border:2px solid #000066; padding:20px; text-align:center; }
+.col-half { width:48%; float:left; margin-right:2%; border:1px solid #ddd; padding:10px; box-sizing:border-box; }
+.clear { clear:both; }
+.admin-input { width:100%; padding:8px; margin-bottom:10px; }
+table { width:100%; border-collapse:collapse; margin-top:10px; }
+table, th, td { border:1px solid black; }
+th, td { padding:10px; text-align:left; }
+.btn-delete { background-color:#cc0000; color:white; border:none; padding:5px 10px; cursor:pointer; }
+.option-row { margin-bottom:5px; }
+</style>
+</head>
+<body>
+
+<div class="header">
+    <div class="logo" onclick="goHome()">Career Path Recommender</div>
+    <div class="nav-buttons">
+        <button onclick="viewDashboard()">My Dashboard</button>
+        <button onclick="enterAdmin()">Instructor Login</button>
+    </div>
+</div>
+
+<!-- Home -->
+<div id="view-home" class="container">
+    <h1>Discover Your Future Career</h1>
+    <button onclick="startQuiz()" style="background-color:#000066;color:white;">Start Assessment</button>
+</div>
+
+<!-- Quiz -->
+<div id="view-quiz" class="container hidden">
+    <h2>Assessment Quiz</h2>
+    <p id="question-text">Loading question...</p>
+    <div id="options-container"></div>
+    <p>Progress: <span id="progress-text">0</span> / <span id="total-questions">0</span></p>
+</div>
+
+<!-- Results -->
+<div id="view-results" class="container hidden">
+    <div class="result-box">
+        <h1>Recommendation Ready</h1>
+        <h2 id="result-title"></h2>
+        <h3 id="result-salary"></h3>
+        <p id="result-desc"></p>
+        <button onclick="saveResult()">Save to Dashboard</button>
+    </div>
+</div>
+
+<!-- Dashboard -->
+<div id="view-dashboard" class="container hidden">
+    <h1>Student Dashboard</h1>
+    <div class="col-half">
+        <h3>My Career Path</h3>
+        <div id="dash-career-info"><p>No career selected yet.</p></div>
+        <ul id="dash-roadmap"></ul>
+    </div>
+    <div class="col-half">
+        <h3>Learning Goals</h3>
+        <input type="text" id="goal-input" placeholder="Add a goal...">
+        <button onclick="addGoal()">Add</button>
+        <ul id="goals-list"></ul>
+    </div>
+    <div class="clear"></div>
+</div>
+
+<!-- Admin -->
+<div id="view-admin" class="container hidden">
+    <h1>Admin Panel</h1>
+    <button onclick="goHome()">Exit</button>
+    <hr>
+    <h3>Manage Questions</h3>
+    <input type="text" id="q-text" class="admin-input" placeholder="Question Text">
+    <div id="options-container-admin"></div>
+    <button onclick="addOptionRow()">Add Option</button>
+    <button onclick="addQuestion()">Add Question</button>
+    <table id="questions-table"><tr><th>ID</th><th>Question</th><th>Action</th></tr></table>
+
+    <h3>Manage Careers</h3>
+    <input type="text" id="c-title" class="admin-input" placeholder="Title">
+    <input type="text" id="c-salary" class="admin-input" placeholder="Salary">
+    <input type="text" id="c-desc" class="admin-input" placeholder="Description">
+    <button onclick="addCareer()">Add Career</button>
+    <table id="careers-table"><tr><th>ID</th><th>Title</th><th>Salary</th><th>Action</th></tr></table>
+</div>
+
+<script>
+let questions=[], careers={}, currentQIndex=0, scores={}, savedCareerKey="", userGoals=[];
+
+// ----------------- Page Functions -----------------
+function hideAllPages(){ ['view-home','view-quiz','view-results','view-dashboard','view-admin'].forEach(id=>document.getElementById(id).style.display='none'); }
+function goHome(){ hideAllPages(); document.getElementById('view-home').style.display='block'; }
+
+// ----------------- Load Data -----------------
+async function loadQuestions(){ const res=await fetch('/api/questions'); questions=await res.json(); document.getElementById('total-questions').innerText=questions.length; }
+async function loadCareers(){ const res=await fetch('/api/careers'); const data=await res.json(); careers={}; data.forEach(c=>careers[c.key]=c); }
+
+// ----------------- Quiz -----------------
+async function startQuiz(){
+    await loadQuestions(); await loadCareers();
+    currentQIndex=0; scores={}; Object.keys(careers).forEach(k=>scores[k]=0);
+    hideAllPages(); document.getElementById('view-quiz').style.display='block'; showQuestion();
+}
+
+function showQuestion(){
+    if(currentQIndex>=questions.length){ finishQuiz(); return; }
+    const q=questions[currentQIndex];
+    document.getElementById('question-text').innerText=q.text;
+    document.getElementById('progress-text').innerText=`${currentQIndex+1} / ${questions.length}`;
+    const container=document.getElementById('options-container'); container.innerHTML="";
+    q.options.forEach(opt=>{
+        const btn=document.createElement('button'); btn.className='option-btn';
+        btn.innerText=opt.label; btn.onclick=()=>answer(opt.key);
+        container.appendChild(btn);
+    });
+}
+
+function answer(key){ if(scores[key]!==undefined) scores[key]++; currentQIndex++; showQuestion(); }
+
+function finishQuiz(){
+    let max = Math.max(...Object.values(scores));
+
+    // get all careers that have the max score
+    const winners = Object.keys(scores).filter(k => scores[k] === max);
+
+    // pick one randomly if tie
+    const winnerKey = winners[Math.floor(Math.random() * winners.length)];
+
+    savedCareerKey = winnerKey;
+
+    hideAllPages();
+    document.getElementById('view-results').style.display='block';
+
+    if(careers[winnerKey]){
+        const job = careers[winnerKey];
+        document.getElementById('result-title').innerText = job.title;
+        document.getElementById('result-salary').innerText = "Salary: " + job.salary;
+        document.getElementById('result-desc').innerText = job.desc;
+    } else {
+        document.getElementById('result-title').innerText = "No Match Found";
+        document.getElementById('result-salary').innerText = "";
+        document.getElementById('result-desc').innerText = "Career removed or mismatched key.";
+    }
+}
+
+
+// ----------------- Dashboard -----------------
+function saveResult(){ alert("Saved!"); viewDashboard(); }
+function viewDashboard(){ hideAllPages(); document.getElementById('view-dashboard').style.display='block';
+    if(savedCareerKey && careers[savedCareerKey]){
+        const job=careers[savedCareerKey];
+        document.getElementById('dash-career-info').innerHTML="<b>"+job.title+"</b><br>"+job.desc;
+        document.getElementById('dash-roadmap').innerHTML=job.roadmap.map(s=>"<li>"+s+"</li>").join('');
+    }
+}
+function addGoal(){ const val=document.getElementById('goal-input').value; if(val){ userGoals.push(val); renderGoals(); document.getElementById('goal-input').value=''; } }
+function renderGoals(){ document.getElementById('goals-list').innerHTML=userGoals.map(g=>"<li>"+g+"</li>").join(''); }
+
+// ----------------- Admin -----------------
+async function enterAdmin(){
+    const pass=prompt("Enter Password (admin):");
+    if(pass==="admin"){ hideAllPages(); document.getElementById('view-admin').style.display='block'; await renderAdminTables(); }
+    else alert("Wrong password");
+}
+
+async function renderAdminTables(){ await loadQuestions(); await loadCareers(); renderQuestionsTable(); renderCareersTable(); document.getElementById('options-container-admin').innerHTML = ''; addOptionRow(); }
+
+async function addCareer(){
+    const title=document.getElementById('c-title').value.trim();
+    const salary=document.getElementById('c-salary').value.trim();
+    const desc=document.getElementById('c-desc').value.trim();
+    if(!title){ alert("Title required"); return; }
+    const res=await fetch('/api/careers',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title,salary,desc,roadmap:["Learn basics","Practice","Get Job"]})});
+    const data=await res.json();
+    if(res.ok){ alert("Career added!"); document.getElementById('c-title').value=""; document.getElementById('c-salary').value=""; document.getElementById('c-desc').value=""; renderAdminTables(); }
+    else alert("Error: "+data.message);
+}
+
+function addOptionRow(){
+    const container = document.getElementById('options-container-admin');
+    
+    const row = document.createElement('div');
+    row.className = 'option-row';
+
+    const labelInput = document.createElement('input');
+    labelInput.type = 'text';
+    labelInput.className = 'option-label';
+    labelInput.placeholder = 'Option Label';
+
+    const select = document.createElement('select');
+    select.className = 'option-key';
+
+    // populate options directly من الكاريرز اللي محملين
+    Object.values(careers).forEach(c => {
+        const opt = document.createElement('option');
+        opt.value = c.key;
+        opt.innerText = c.title;
+        select.appendChild(opt);
+    });
+
+    row.appendChild(labelInput);
+    row.appendChild(select);
+    container.appendChild(row);
+}
+
+
+
+function populateOptionKeys(){
+    const selects=document.querySelectorAll('.option-key');
+    selects.forEach(sel=>{
+        sel.innerHTML='';
+        Object.values(careers).forEach(c=>{ const opt=document.createElement('option'); opt.value=c.key; opt.innerText=c.title; sel.appendChild(opt); });
+    });
+}
+
+async function addQuestion(){
+    const txt = document.getElementById('q-text').value.trim();
+    if(!txt){ alert("Question text required"); return; }
+
+    const optionDivs = document.querySelectorAll('#options-container-admin .option-row');
+    const options = [];
+
+    optionDivs.forEach(div => {
+        const label = div.querySelector('.option-label').value.trim();
+        const key = div.querySelector('.option-key').value;
+        if(label && key) options.push({ label, key });
+    });
+
+    if(options.length === 0){ alert("Add at least one option"); return; }
+
+    const res = await fetch('/api/questions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: txt, options })
+    });
+
+    if(res.ok){
+        alert("Question added!");
+        document.getElementById('q-text').value = '';
+        document.getElementById('options-container-admin').innerHTML = '';
+        renderAdminTables();
+    } else {
+        const err = await res.json();
+        alert("Error: " + err.message);
+    }
+}
+
+
+async function deleteQuestion(id){ if(confirm("Delete question?")){ await fetch('/api/questions/'+id,{method:'DELETE'}); renderAdminTables(); } }
+function renderQuestionsTable(){ const table=document.getElementById('questions-table'); table.innerHTML="<tr><th>ID</th><th>Question</th><th>Action</th></tr>"; questions.forEach(q=>{ table.innerHTML+="<tr><td>"+q._id+"</td><td>"+q.text+"</td><td><button class='btn-delete' onclick='deleteQuestion(\""+q._id+"\")'>Delete</button></td></tr>"; }); }
+
+async function deleteCareer(id){ if(confirm("Delete career?")){ await fetch('/api/careers/'+id,{method:'DELETE'}); renderAdminTables(); } }
+function renderCareersTable(){ const table=document.getElementById('careers-table'); table.innerHTML="<tr><th>ID</th><th>Title</th><th>Salary</th><th>Action</th></tr>"; Object.values(careers).forEach(job=>{ table.innerHTML+="<tr><td>"+job._id+"</td><td>"+job.title+"</td><td>"+job.salary+"</td><td><button class='btn-delete' onclick='deleteCareer(\""+job._id+"\")'>Delete</button></td></tr>"; }); }
+</script>
+</body>
+</html>
